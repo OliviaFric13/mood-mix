@@ -269,7 +269,6 @@ async function fetchSongPreview(song) {
     saveJSON(ARTWORK_CACHE_KEY, savedArtworkCache);
     song.artworkUrl = artworkUrl;
     updateRowArtworkInPlace(song.id, artworkUrl, song.title);
-    renderHeroCollage(currentDisplayedSongs);
   }
 
   const match = {
@@ -287,6 +286,10 @@ function updateRowArtworkInPlace(songId, artworkUrl, title) {
   }
 }
 
+/**
+ * Loads real album covers for visible playlist tracks in gentle background batches
+ * and caches them in localStorage so subsequent page loads are instant.
+ */
 async function hydrateVisibleAlbumCovers(songs) {
   const missing = songs.filter(
     (s) => !s.artworkUrl && !savedArtworkCache[String(s.id)] && !inFlightArtwork.has(String(s.id))
@@ -320,7 +323,6 @@ async function hydrateVisibleAlbumCovers(songs) {
       })
     );
     saveJSON(ARTWORK_CACHE_KEY, savedArtworkCache);
-    renderHeroCollage(currentDisplayedSongs);
     await new Promise((r) => setTimeout(r, 220));
   }
 }
@@ -463,77 +465,8 @@ function shuffleSongs(songsArray) {
 }
 
 // ==========================================
-// 3. PRESENTATION LAYER: Dynamic Hero Collage, Track Table & Stats
+// 3. PRESENTATION LAYER: Render Track Table, Album Covers, Inline + Mood & Stats
 // ==========================================
-function upgradeArtworkResolution(url) {
-  if (!url) return null;
-  return url.replace("100x100bb", "300x300bb");
-}
-
-function renderHeroCollage(songs) {
-  const coverEl = document.getElementById("hero-collage-cover");
-  if (!coverEl) return;
-
-  const sourceList = songs && songs.length > 0 ? songs : playlistSongs;
-
-  // Pick up to 4 unique album covers from the current mix
-  const seenUrls = new Set();
-  const featured = [];
-  for (const song of sourceList) {
-    const rawArt = song.artworkUrl || savedArtworkCache[String(song.id)] || null;
-    if (rawArt) {
-      const hiRes = upgradeArtworkResolution(rawArt);
-      if (!seenUrls.has(hiRes)) {
-        seenUrls.add(hiRes);
-        featured.push({ song, art: hiRes });
-      }
-    } else if (featured.length < 4 && sourceList.length <= 4) {
-      featured.push({ song, art: null });
-    }
-    if (featured.length === 4) break;
-  }
-
-  // Fallback to first 4 songs if artwork hasn't loaded yet
-  if (featured.length === 0) {
-    sourceList.slice(0, 4).forEach((song) => featured.push({ song, art: null }));
-  }
-
-  coverEl.classList.remove("single-tile", "two-tile");
-
-  if (featured.length === 1) {
-    coverEl.classList.add("single-tile");
-    const item = featured[0];
-    coverEl.innerHTML = `<div class="collage-tile tile-1">${
-      item.art ? `<img src="${item.art}" alt="${item.song.title} album art" />` : item.song.icon
-    }</div>`;
-    return;
-  }
-
-  if (featured.length === 2 || featured.length === 3) {
-    coverEl.classList.add("two-tile");
-    coverEl.innerHTML = featured
-      .slice(0, 2)
-      .map(
-        (item, idx) =>
-          `<div class="collage-tile tile-${idx + 1}">${
-            item.art ? `<img src="${item.art}" alt="${item.song.title} album art" />` : item.song.icon
-          }</div>`
-      )
-      .join("");
-    return;
-  }
-
-  coverEl.innerHTML = featured
-    .slice(0, 4)
-    .map(
-      (item, idx) =>
-        `<div class="collage-tile tile-${idx + 1}">${
-          item.art ? `<img src="${item.art}" alt="${item.song.title} album art" />` : item.song.icon
-        }</div>`
-    )
-    .join("");
-}
-
 function renderVibeStats(songs) {
   const stats = calculateMixStats(songs);
   document.getElementById("stat-duration").textContent = stats.formattedDuration;
@@ -545,7 +478,6 @@ function renderVibeStats(songs) {
 function renderTracklist(songs) {
   currentDisplayedSongs = songs;
   renderVibeStats(songs);
-  renderHeroCollage(songs);
 
   const listEl = document.getElementById("song-list");
   const countBadge = document.getElementById("song-count-badge");
@@ -649,6 +581,7 @@ function renderTracklist(songs) {
     listEl.appendChild(row);
   });
 
+  // Load real album covers in background for any songs not yet cached
   hydrateVisibleAlbumCovers(songs);
 }
 
@@ -681,6 +614,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const resetBtn = document.getElementById("btn-reset-filters");
   const shuffleBtn = document.getElementById("btn-shuffle");
 
+  // Live Song Lookup elements
   const toggleLookupBtn = document.getElementById("btn-toggle-lookup");
   const closeLookupBtn = document.getElementById("btn-close-lookup");
   const lookupPanel = document.getElementById("lookup-panel");
@@ -689,6 +623,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const lookupStatus = document.getElementById("lookup-status");
   const lookupResultsEl = document.getElementById("lookup-results");
 
+  // Saved Mixes elements
   const navCarRides = document.getElementById("nav-car-rides");
   const savedPlaylistsNav = document.getElementById("saved-playlists-nav");
   const saveMixCallout = document.getElementById("save-mix-callout");
@@ -801,6 +736,7 @@ document.addEventListener("DOMContentLoaded", () => {
     saveMixFeedback.classList.remove("hidden");
   }
 
+  // Toggle Live Song Lookup drawer
   toggleLookupBtn.addEventListener("click", () => {
     const isHidden = lookupPanel.classList.toggle("hidden");
     toggleLookupBtn.classList.toggle("active", !isHidden);
